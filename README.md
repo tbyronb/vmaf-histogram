@@ -22,6 +22,7 @@ go run log2histogram.go -- /path/to/logfile
 
 ## TODO
 
+- Handle logfile read errors.
 - Logging
   - Make level a fixed width field.
   - Add file and line number as debug context.
