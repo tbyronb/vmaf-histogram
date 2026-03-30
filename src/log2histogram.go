@@ -1,0 +1,276 @@
+package main
+
+import (
+	"bufio"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"log/slog"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/golang/freetype/truetype"
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/gofont/goregular"
+	"golang.org/x/image/math/fixed"
+)
+
+func main() {
+	slog.SetLogLoggerLevel(slog.LevelDebug)
+	if len(os.Args) < 2 {
+		slog.Error("Requires file path as positional argument.")
+		os.Exit(1)
+	}
+
+	var imageWidth int = 960
+	var imageHeight int = 540
+
+	for _, logFilePath := range os.Args[1:] {
+		_, err := os.Stat(logFilePath)
+		if err != nil {
+			slog.Error("file not found", slog.String("path", logFilePath))
+			continue
+		}
+		slog.Debug("processing logfile", slog.String("path", logFilePath))
+		var imageFilePath string = strings.TrimSuffix(logFilePath, filepath.Ext(logFilePath)) + ".png"
+
+		var vmafRawValues []float32
+		readLogValues(logFilePath, &vmafRawValues)
+		var histogramRawValues []int = make([]int, len(vmafRawValues))
+		for i, v := range vmafRawValues {
+			histogramRawValues[i] = int(math.Round(float64(v)))
+		}
+
+		var histogramValues map[int]int = aggregateHistogramValues(histogramRawValues)
+		slog.Debug("histogram data", "values", histogramValues)
+
+		var histogramImage *image.RGBA = image.NewRGBA(image.Rectangle{
+			image.Point{0, 0},
+			image.Point{imageWidth, imageHeight},
+		})
+		drawHistogram(
+			histogramImage,
+			histogramValues,
+			strings.TrimSuffix(filepath.Base(logFilePath), filepath.Ext(logFilePath)),
+		)
+
+		f, _ := os.Create(imageFilePath)
+		png.Encode(f, histogramImage)
+	}
+}
+
+// Read VMAF values from logfile
+func readLogValues(filePath string, logValues *[]float32) {
+	file, err := os.Open(filePath)
+	if err != nil {
+		slog.Error("error opening file", slog.String("path", filePath), slog.String("message", err.Error()))
+		// TODO error handling
+		return
+	}
+	defer file.Close()
+
+	re := regexp.MustCompile(`.*vmaf="(\d+.\d+)"`)
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := scanner.Text()
+		matches := re.FindStringSubmatch(line)
+		if matches != nil {
+			value, _ := strconv.ParseFloat(matches[1], 32)
+			*logValues = append(*logValues, float32(value))
+		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		slog.Error("error reading file", slog.String("path", filePath), slog.String("message", err.Error()))
+		// TODO error handling
+	}
+}
+
+// Create ranged list of histogram values
+func aggregateHistogramValues(inputValues []int) map[int]int {
+	var min int = slices.Min(inputValues)
+	var max int = slices.Max(inputValues)
+
+	// Create values map
+	var rangeMin int = (int(min / 10)) * 10
+	var rangeMax int = (int(max/10)+1)*10 - 10
+	var aggValues map[int]int = make(map[int]int)
+	for i := rangeMin; i <= rangeMax; i++ {
+		aggValues[i] = 0
+	}
+	// Add values to map
+	for _, v := range inputValues {
+		aggValues[v]++
+	}
+
+	return aggValues
+}
+
+func maxFontSizeFitWidth(width int, text string, ttfFont *truetype.Font) int {
+	var fontSizeMin int = 6
+	var fontSize int
+	var i int = fontSizeMin
+	for {
+		var face font.Face = truetype.NewFace(ttfFont, &truetype.Options{Size: float64(i)})
+		var textWidth int = font.MeasureString(face, text).Ceil()
+		if textWidth >= width {
+			break
+		}
+		fontSize = i
+		i++
+	}
+	return fontSize
+}
+
+func drawHistogram(img *image.RGBA, data map[int]int, title string) {
+	var graphColors = map[string]color.RGBA{
+		"axis":        {0, 0, 0, 0xff},
+		"background":  {255, 255, 255, 0xff},
+		"bar":         {32, 128, 224, 0xff},
+		"bar-outline": {96, 96, 96, 0xff},
+		"debug":       {255, 0, 0, 0xff},
+		"font":        {0, 0, 0, 0xff},
+		"gridlines":   {64, 64, 64, 0xff},
+	}
+
+	var marginPct int = 5
+	var imageSize image.Point = img.Bounds().Size()
+	var imageMargin int = int(math.Round(float64(min(imageSize.X, imageSize.Y)*marginPct) / 100))
+	var graphBounds image.Rectangle = image.Rect(
+		imageMargin, imageMargin,
+		imageSize.X-imageMargin, imageSize.Y-imageMargin,
+	)
+
+	var graphValueMax int = 0
+	for _, v := range data {
+		if v > graphValueMax {
+			graphValueMax = v
+		}
+	}
+
+	var graphNumRows int = int(math.Ceil(math.Log10(float64(graphValueMax))))
+	var graphNumCols int = len(data)
+
+	var axisLineWidth int = 2
+	var axisYLabelWidthMaxPct int = 10
+	// Calculate font size and Y axis label width
+	// Assume Y width is maximum, then fit font size to X, then calculate actual Y label width using font size.
+	ttfFont, _ := truetype.Parse(goregular.TTF)
+	var fontSize int = maxFontSizeFitWidth(
+		int(float64((graphBounds.Size().X-axisLineWidth)*(100-axisYLabelWidthMaxPct))/100/float64(graphNumCols)),
+		"100",
+		ttfFont,
+	) - 1
+	var face font.Face = truetype.NewFace(ttfFont, &truetype.Options{Size: float64(fontSize)})
+	var axisYLabelWidth = font.MeasureString(
+		face,
+		strconv.Itoa(int(math.Ceil(math.Pow(float64(10), float64(graphNumRows))))),
+	).Ceil()
+	labelBounds, _ := font.BoundString(face, "100")
+	var axisXLabelHeight int = (labelBounds.Max.Y - labelBounds.Min.Y).Ceil() + 1
+
+	draw.Draw(img, img.Bounds(), &image.Uniform{graphColors["background"]}, image.Point{}, draw.Src)
+
+	textDrawer := &font.Drawer{
+		Dst:  img,
+		Src:  image.NewUniform(color.Black),
+		Face: face,
+	}
+
+	// Draw title
+	var titleWidth int = font.MeasureString(face, title).Ceil()
+	textDrawer.Dot = fixed.P((graphBounds.Size().X-titleWidth)/2, graphBounds.Min.Y+axisXLabelHeight)
+	textDrawer.DrawString(title)
+
+	// Draw axis lines
+	var graphColWidth int = (graphBounds.Size().X - axisYLabelWidth - axisLineWidth) / graphNumCols
+	var chartBounds = image.Rect(
+		graphBounds.Min.X+axisYLabelWidth+axisLineWidth,
+		graphBounds.Min.Y+int(math.Round(float64(axisXLabelHeight)*1.5)), // room for title using same font
+		graphBounds.Min.X+axisYLabelWidth+axisLineWidth+(graphColWidth*graphNumCols),
+		graphBounds.Max.Y-axisXLabelHeight-axisLineWidth,
+	)
+	draw.Draw(img, image.Rect(
+		chartBounds.Min.X-axisLineWidth,
+		chartBounds.Min.Y,
+		chartBounds.Min.X,
+		chartBounds.Max.Y+axisLineWidth,
+	), &image.Uniform{graphColors["axis"]}, image.Point{}, draw.Src)
+	draw.Draw(img, image.Rect(
+		chartBounds.Min.X-axisLineWidth,
+		chartBounds.Max.Y,
+		chartBounds.Max.X,
+		chartBounds.Max.Y+axisLineWidth,
+	), &image.Uniform{graphColors["axis"]}, image.Point{}, draw.Src)
+	// Draw gridlines
+	var gridLineWidth = 1
+	var graphRowHeight float64 = float64(chartBounds.Size().Y) / float64(graphNumRows)
+	for i := range graphNumRows {
+		var yOffset int = int(math.Floor(graphRowHeight * float64(i)))
+		draw.Draw(img, image.Rect(
+			chartBounds.Min.X,
+			chartBounds.Min.Y+yOffset,
+			chartBounds.Max.X,
+			chartBounds.Min.Y+yOffset+gridLineWidth,
+		), &image.Uniform{graphColors["gridlines"]}, image.Point{}, draw.Src)
+	}
+
+	// Create list of sorted keys
+	dataKeys := make([]int, 0, len(data))
+	for k := range data {
+		dataKeys = append(dataKeys, k)
+	}
+	sort.Ints(dataKeys)
+	// Draw axis labels
+	for i := range graphNumCols {
+		var text string = strconv.Itoa(dataKeys[i])
+		var textWidth int = font.MeasureString(textDrawer.Face, text).Ceil()
+		textDrawer.Dot = fixed.P(
+			chartBounds.Min.X+(i*graphColWidth)+((graphColWidth-textWidth)/2),
+			chartBounds.Max.Y+axisLineWidth+axisXLabelHeight,
+		)
+		textDrawer.DrawString(text)
+	}
+	var graphYAxisValue int = int(math.Ceil(math.Pow(float64(10), float64(graphNumRows))))
+	var graphYAxisValueMax int = graphYAxisValue
+	for i := range graphNumRows {
+		var text string = strconv.Itoa(graphYAxisValue)
+		var textWidth int = font.MeasureString(textDrawer.Face, text).Ceil()
+		textDrawer.Dot = fixed.P(
+			chartBounds.Min.X-textWidth-2,
+			chartBounds.Min.Y+int(float64(i)*graphRowHeight)+axisXLabelHeight/2,
+		)
+		textDrawer.DrawString(text)
+		graphYAxisValue /= 10
+	}
+
+	// Draw chart bars
+	var barOutlineWidth int = 1
+	for i := range graphNumCols {
+		var value float64 = math.Log10(float64(data[dataKeys[i]]))
+		if value > 0 {
+			var valuePct float64 = value / math.Log10(float64(graphYAxisValueMax))
+			var barHeight int = int(math.Round(float64(chartBounds.Size().Y) * valuePct))
+			var barBounds image.Rectangle = image.Rect(
+				chartBounds.Min.X+(i*graphColWidth),
+				chartBounds.Min.Y+(chartBounds.Size().Y-barHeight),
+				chartBounds.Min.X+((i+1)*graphColWidth),
+				chartBounds.Max.Y,
+			)
+			draw.Draw(img, barBounds, &image.Uniform{graphColors["bar-outline"]}, image.Point{}, draw.Src)
+			draw.Draw(img, image.Rect(
+				barBounds.Min.X+barOutlineWidth,
+				barBounds.Min.Y+barOutlineWidth,
+				barBounds.Max.X-barOutlineWidth,
+				barBounds.Max.Y,
+			), &image.Uniform{graphColors["bar"]}, image.Point{}, draw.Src)
+		}
+	}
+}
