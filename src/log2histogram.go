@@ -124,7 +124,12 @@ func maxFontSizeFitWidth(width int, text string, ttfFont *truetype.Font) int {
 			break
 		}
 		fontSize = i
-		i++
+		var estimatedSize int = i * width / textWidth
+		if estimatedSize > i+2 {
+			i = estimatedSize - 1
+		} else {
+			i++
+		}
 	}
 	return fontSize
 }
