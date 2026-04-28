@@ -190,14 +190,15 @@ func drawHistogram(img *image.RGBA, data map[int]int, title string) {
 
 	// Draw title
 	var titleWidth int = font.MeasureString(face, title).Ceil()
-	textDrawer.Dot = fixed.P((graphBounds.Size().X-titleWidth)/2, graphBounds.Min.Y+axisXLabelHeight)
+	textDrawer.Dot = fixed.P((graphBounds.Size().X-titleWidth)/2+imageMargin, graphBounds.Min.Y+axisXLabelHeight)
 	textDrawer.DrawString(title)
 
 	// Draw axis lines
 	var graphColWidth int = (graphBounds.Size().X - axisYLabelWidth - axisLineWidth) / graphNumCols
+	// TODO Investigate font Y padding below "j" character instead of fitting a magic number.
 	var chartBounds = image.Rect(
 		graphBounds.Min.X+axisYLabelWidth+axisLineWidth,
-		graphBounds.Min.Y+int(math.Round(float64(axisXLabelHeight)*1.5)), // room for title using same font
+		graphBounds.Min.Y+int(math.Round(float64(axisXLabelHeight)*1.75)), // room for title using same font
 		graphBounds.Min.X+axisYLabelWidth+axisLineWidth+(graphColWidth*graphNumCols),
 		graphBounds.Max.Y-axisXLabelHeight-axisLineWidth,
 	)

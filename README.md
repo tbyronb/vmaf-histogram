@@ -39,4 +39,3 @@ go run log2histogram.go -- /path/to/logfile
 
 - Values of 1 not visible due to log display.
 - Text size issue for low number of columns (~10).
-- Title can clip Y axis label.
