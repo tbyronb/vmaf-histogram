@@ -163,16 +163,20 @@ func drawHistogram(img *image.RGBA, data map[int]int, title string) {
 	// Calculate font size and Y axis label width
 	// Assume Y width is maximum, then fit font size to X, then calculate actual Y label width using font size.
 	ttfFont, _ := truetype.Parse(goregular.TTF)
-	var fontSize int = maxFontSizeFitWidth(
+	// Slightly undersize text fit
+	var fontSize int = int(math.Floor(float64(maxFontSizeFitWidth(
 		int(float64((graphBounds.Size().X-axisLineWidth)*(100-axisYLabelWidthMaxPct))/100/float64(graphNumCols)),
 		"100",
 		ttfFont,
-	) - 1
+	)) * 0.98))
 	var face font.Face = truetype.NewFace(ttfFont, &truetype.Options{Size: float64(fontSize)})
 	var axisYLabelWidth = font.MeasureString(
 		face,
 		strconv.Itoa(int(math.Ceil(math.Pow(float64(10), float64(graphNumRows))))),
 	).Ceil()
+	// Pad width by a half character
+	var axisYLabelPadding int = (font.MeasureString(face, "0") / 2).Ceil()
+	axisYLabelWidth += axisYLabelPadding
 	labelBounds, _ := font.BoundString(face, "100")
 	var axisXLabelHeight int = (labelBounds.Max.Y - labelBounds.Min.Y).Ceil() + 1
 
@@ -244,7 +248,7 @@ func drawHistogram(img *image.RGBA, data map[int]int, title string) {
 		var text string = strconv.Itoa(graphYAxisValue)
 		var textWidth int = font.MeasureString(textDrawer.Face, text).Ceil()
 		textDrawer.Dot = fixed.P(
-			chartBounds.Min.X-textWidth-2,
+			chartBounds.Min.X-textWidth-axisYLabelPadding,
 			chartBounds.Min.Y+int(float64(i)*graphRowHeight)+axisXLabelHeight/2,
 		)
 		textDrawer.DrawString(text)
