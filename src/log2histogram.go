@@ -2,6 +2,8 @@ package main
 
 import (
 	"bufio"
+	"errors"
+	"flag"
 	"image"
 	"image/color"
 	"image/draw"
@@ -16,23 +18,50 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/golang/freetype/truetype"
+	"github.com/goki/freetype/truetype"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/image/math/fixed"
 )
 
+type themeColors struct {
+	axis       color.RGBA
+	background color.RGBA
+	bar        color.RGBA
+	barOutline color.RGBA
+	font       color.RGBA
+	gridlines  color.RGBA
+}
+
+type theme struct {
+	font   []byte
+	colors themeColors
+}
+
 func main() {
 	slog.SetLogLoggerLevel(slog.LevelDebug)
-	if len(os.Args) < 2 {
+
+
+	var themeName *string = flag.String("theme", "blue", "Theme colors to use.")
+	var fontPath *string = flag.String("font", "", "Path to TTF font.")
+	flag.Parse()
+
+	if len(flag.Args()) < 1 {
 		slog.Error("Requires file path as positional argument.")
 		os.Exit(1)
 	}
 
 	var imageWidth int = 960
 	var imageHeight int = 540
+	var imageTheme theme
+	var err error
+	imageTheme, err = loadTheme(*themeName, *fontPath)
+	if err != nil {
+		slog.Error("Error initializing theme: " + err.Error())
+		os.Exit(1)
+	}
 
-	for _, logFilePath := range os.Args[1:] {
+	for _, logFilePath := range flag.Args() {
 		_, err := os.Stat(logFilePath)
 		if err != nil {
 			slog.Error("file not found", slog.String("path", logFilePath))
@@ -59,11 +88,46 @@ func main() {
 			histogramImage,
 			histogramValues,
 			strings.TrimSuffix(filepath.Base(logFilePath), filepath.Ext(logFilePath)),
+			imageTheme,
 		)
 
 		f, _ := os.Create(imageFilePath)
 		png.Encode(f, histogramImage)
 	}
+}
+
+func loadTheme(themeName string, fontPath string) (theme, error) {
+	var colors themeColors = themeColors{
+		axis:       color.RGBA{0, 0, 0, 0xff},
+		background: color.RGBA{255, 255, 255, 0xff},
+		barOutline: color.RGBA{96, 96, 96, 0xff},
+		font:       color.RGBA{0, 0, 0, 0xff},
+		gridlines:  color.RGBA{64, 64, 64, 0xff},
+	}
+	switch tn := themeName; tn {
+	case "blue":
+		colors.bar = color.RGBA{32, 128, 224, 0xff}
+	case "orange":
+		colors.bar = color.RGBA{255, 192, 32, 0xff}
+	default:
+		return theme{}, errors.New("theme " + tn + " not found")
+	}
+
+	var fontBytes []byte
+	var err error
+	if fontPath != "" {
+		fontBytes, err = os.ReadFile(fontPath)
+		if err != nil {
+			return theme{}, err
+		}
+	} else {
+		fontBytes = goregular.TTF
+	}
+
+	return theme{
+		font:   fontBytes,
+		colors: colors,
+	}, nil
 }
 
 // Read VMAF values from logfile
@@ -134,17 +198,7 @@ func maxFontSizeFitWidth(width int, text string, ttfFont *truetype.Font) int {
 	return fontSize
 }
 
-func drawHistogram(img *image.RGBA, data map[int]int, title string) {
-	var graphColors = map[string]color.RGBA{
-		"axis":        {0, 0, 0, 0xff},
-		"background":  {255, 255, 255, 0xff},
-		"bar":         {32, 128, 224, 0xff},
-		"bar-outline": {96, 96, 96, 0xff},
-		"debug":       {255, 0, 0, 0xff},
-		"font":        {0, 0, 0, 0xff},
-		"gridlines":   {64, 64, 64, 0xff},
-	}
-
+func drawHistogram(img *image.RGBA, data map[int]int, title string, imageTheme theme) {
 	var marginPct int = 5
 	var imageSize image.Point = img.Bounds().Size()
 	var imageMargin int = int(math.Round(float64(min(imageSize.X, imageSize.Y)*marginPct) / 100))
@@ -167,7 +221,7 @@ func drawHistogram(img *image.RGBA, data map[int]int, title string) {
 	var axisYLabelWidthMaxPct int = 10
 	// Calculate font size and Y axis label width
 	// Assume Y width is maximum, then fit font size to X, then calculate actual Y label width using font size.
-	ttfFont, _ := truetype.Parse(goregular.TTF)
+	ttfFont, _ := truetype.Parse(imageTheme.font)
 	// Slightly undersize text fit
 	var fontSize int = int(math.Floor(float64(maxFontSizeFitWidth(
 		int(float64((graphBounds.Size().X-axisLineWidth)*(100-axisYLabelWidthMaxPct))/100/float64(graphNumCols)),
@@ -185,7 +239,7 @@ func drawHistogram(img *image.RGBA, data map[int]int, title string) {
 	labelBounds, _ := font.BoundString(face, "100")
 	var axisXLabelHeight int = (labelBounds.Max.Y - labelBounds.Min.Y).Ceil() + 1
 
-	draw.Draw(img, img.Bounds(), &image.Uniform{graphColors["background"]}, image.Point{}, draw.Src)
+	draw.Draw(img, img.Bounds(), &image.Uniform{imageTheme.colors.background}, image.Point{}, draw.Src)
 
 	textDrawer := &font.Drawer{
 		Dst:  img,
@@ -212,13 +266,13 @@ func drawHistogram(img *image.RGBA, data map[int]int, title string) {
 		chartBounds.Min.Y,
 		chartBounds.Min.X,
 		chartBounds.Max.Y+axisLineWidth,
-	), &image.Uniform{graphColors["axis"]}, image.Point{}, draw.Src)
+	), &image.Uniform{imageTheme.colors.axis}, image.Point{}, draw.Src)
 	draw.Draw(img, image.Rect(
 		chartBounds.Min.X-axisLineWidth,
 		chartBounds.Max.Y,
 		chartBounds.Max.X,
 		chartBounds.Max.Y+axisLineWidth,
-	), &image.Uniform{graphColors["axis"]}, image.Point{}, draw.Src)
+	), &image.Uniform{imageTheme.colors.axis}, image.Point{}, draw.Src)
 	// Draw gridlines
 	var gridLineWidth = 1
 	var graphRowHeight float64 = float64(chartBounds.Size().Y) / float64(graphNumRows)
@@ -229,7 +283,7 @@ func drawHistogram(img *image.RGBA, data map[int]int, title string) {
 			chartBounds.Min.Y+yOffset,
 			chartBounds.Max.X,
 			chartBounds.Min.Y+yOffset+gridLineWidth,
-		), &image.Uniform{graphColors["gridlines"]}, image.Point{}, draw.Src)
+		), &image.Uniform{imageTheme.colors.gridlines}, image.Point{}, draw.Src)
 	}
 
 	// Create list of sorted keys
@@ -274,13 +328,13 @@ func drawHistogram(img *image.RGBA, data map[int]int, title string) {
 				chartBounds.Min.X+((i+1)*graphColWidth),
 				chartBounds.Max.Y,
 			)
-			draw.Draw(img, barBounds, &image.Uniform{graphColors["bar-outline"]}, image.Point{}, draw.Src)
+			draw.Draw(img, barBounds, &image.Uniform{imageTheme.colors.barOutline}, image.Point{}, draw.Src)
 			draw.Draw(img, image.Rect(
 				barBounds.Min.X+barOutlineWidth,
 				barBounds.Min.Y+barOutlineWidth,
 				barBounds.Max.X-barOutlineWidth,
 				barBounds.Max.Y,
-			), &image.Uniform{graphColors["bar"]}, image.Point{}, draw.Src)
+			), &image.Uniform{imageTheme.colors.bar}, image.Point{}, draw.Src)
 		}
 	}
 }

@@ -11,13 +11,13 @@ Drag log files onto binary distributable.
 OR
 
 ```shell
-/path/to/binary /path/to/logfile_1 /path/to/logfile_2
+/path/to/binary [OPTIONS] [FILE1] [FILE2]...
 ```
 
 ### Source
 
 ```shell
-go run log2histogram.go -- /path/to/logfile
+go run log2histogram.go [OPTIONS] [FILE1] [FILE2]...
 ```
 
 ## TODO
@@ -29,7 +29,6 @@ go run log2histogram.go -- /path/to/logfile
   - Change date format to use - as seperator.
   - Set appropriate default log level.
 - CLI
-  - Add named argument support.
   - Allow log level to be specified.
   - Allow image size to be specified.
 - Config
