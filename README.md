@@ -20,6 +20,23 @@ OR
 go run log2histogram.go [OPTIONS] [FILE1] [FILE2]...
 ```
 
+### Options
+
+```
+-font
+      Path to TTF font.
+-height
+      Image width in pixels. (default 540)
+-logfile
+      Path to log file.
+-theme
+      Theme colors to use. (default "blue")
+-verbose
+      Verbose logging.
+-width
+      Image width in pixels. (default 960)
+```
+
 ## TODO
 
 - Handle logfile read errors.
