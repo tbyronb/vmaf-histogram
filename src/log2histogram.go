@@ -41,7 +41,8 @@ type theme struct {
 func main() {
 	slog.SetLogLoggerLevel(slog.LevelDebug)
 
-
+	var imageWidth *int = flag.Int("width", 960, "Image width in pixels.")
+	var imageHeight *int = flag.Int("height", 540, "Image width in pixels.")
 	var themeName *string = flag.String("theme", "blue", "Theme colors to use.")
 	var fontPath *string = flag.String("font", "", "Path to TTF font.")
 	flag.Parse()
@@ -51,8 +52,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	var imageWidth int = 960
-	var imageHeight int = 540
 	var imageTheme theme
 	var err error
 	imageTheme, err = loadTheme(*themeName, *fontPath)
@@ -82,7 +81,7 @@ func main() {
 
 		var histogramImage *image.RGBA = image.NewRGBA(image.Rectangle{
 			image.Point{0, 0},
-			image.Point{imageWidth, imageHeight},
+			image.Point{*imageWidth, *imageHeight},
 		})
 		drawHistogram(
 			histogramImage,

@@ -30,7 +30,6 @@ go run log2histogram.go [OPTIONS] [FILE1] [FILE2]...
   - Set appropriate default log level.
 - CLI
   - Allow log level to be specified.
-  - Allow image size to be specified.
 - Config
   - Add config file support.
 
