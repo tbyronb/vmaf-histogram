@@ -23,13 +23,6 @@ go run log2histogram.go [OPTIONS] [FILE1] [FILE2]...
 ## TODO
 
 - Handle logfile read errors.
-- Logging
-  - Make level a fixed width field.
-  - Add file and line number as debug context.
-  - Change date format to use - as seperator.
-  - Set appropriate default log level.
-- CLI
-  - Allow log level to be specified.
 - Config
   - Add config file support.
 

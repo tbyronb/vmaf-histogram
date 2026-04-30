@@ -39,13 +39,23 @@ type theme struct {
 }
 
 func main() {
-	slog.SetLogLoggerLevel(slog.LevelDebug)
+	slog.SetLogLoggerLevel(slog.LevelInfo)
 
 	var imageWidth *int = flag.Int("width", 960, "Image width in pixels.")
 	var imageHeight *int = flag.Int("height", 540, "Image width in pixels.")
+	var logFile *string = flag.String("logfile", "", "Path to log file.")
+	var logVerbose *bool = flag.Bool("verbose", false, "Verbose logging.")
 	var themeName *string = flag.String("theme", "blue", "Theme colors to use.")
 	var fontPath *string = flag.String("font", "", "Path to TTF font.")
 	flag.Parse()
+
+	var logLevel slog.Level
+	if *logVerbose {
+		logLevel = slog.LevelDebug
+	} else {
+		logLevel = slog.LevelInfo
+	}
+	setupLogging(logLevel, *logFile)
 
 	if len(flag.Args()) < 1 {
 		slog.Error("Requires file path as positional argument.")
@@ -93,6 +103,29 @@ func main() {
 		f, _ := os.Create(imageFilePath)
 		png.Encode(f, histogramImage)
 	}
+}
+
+func setupLogging(logLevel slog.Level, filePath string) {
+	var handlerOpts slog.HandlerOptions = slog.HandlerOptions{Level: logLevel, AddSource: logLevel < slog.LevelInfo}
+	var multiHandler *slog.MultiHandler
+	var handlers []slog.Handler
+
+	handlers = append(handlers, slog.NewTextHandler(os.Stdout, &handlerOpts))
+	// Setup Stdout logger first for use in this function
+	slog.SetDefault(slog.New(handlers[0]))
+
+	if filePath != "" {
+		f, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+		if err != nil {
+			slog.Error("error writing logs", slog.String("err", err.Error()))
+		} else {
+			handlers = append(handlers, slog.NewTextHandler(f, &handlerOpts))
+		}
+		defer f.Close()
+	}
+
+	multiHandler = slog.NewMultiHandler(handlers...)
+	slog.SetDefault(slog.New(multiHandler))
 }
 
 func loadTheme(themeName string, fontPath string) (theme, error) {

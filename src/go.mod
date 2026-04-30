@@ -1,6 +1,6 @@
 module log2histogram
 
-go 1.26.1
+go 1.26.0
 
 require (
 	github.com/goki/freetype v1.0.5
