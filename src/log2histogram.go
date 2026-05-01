@@ -9,6 +9,7 @@ import (
 	"image/draw"
 	"image/png"
 	"log/slog"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -175,11 +176,11 @@ func readLogValues(filePath string, logValues *[]float32) {
 	}
 	defer file.Close()
 
-	re := regexp.MustCompile(`.*vmaf="(\d+.\d+)"`)
-	scanner := bufio.NewScanner(file)
+	var re *regexp.Regexp = regexp.MustCompile(`.*vmaf="(\d+.\d+)"`)
+	var scanner *bufio.Scanner = bufio.NewScanner(file)
 	for scanner.Scan() {
-		line := scanner.Text()
-		matches := re.FindStringSubmatch(line)
+		var line string = scanner.Text()
+		var matches []string = re.FindStringSubmatch(line)
 		if matches != nil {
 			value, _ := strconv.ParseFloat(matches[1], 32)
 			*logValues = append(*logValues, float32(value))
@@ -351,25 +352,62 @@ func drawHistogram(img *image.RGBA, data map[int]int, title string, imageTheme t
 	}
 
 	// Draw chart bars
-	var barOutlineWidth int = 1
+	// TODO this computes all bar heights, pre-compute instead of calculating multiple times.
+	if !graphValuesDistinguishable(slices.Collect(maps.Values(data)), graphYAxisValueMax, chartBounds.Size().Y) {
+		slog.Warn("graph height inadequate to distinguish values")
+	}
+	var barOutlineSize int = 1
 	for i := range graphNumCols {
-		var value float64 = math.Log10(float64(data[dataKeys[i]]))
-		if value > 0 {
-			var valuePct float64 = value / math.Log10(float64(graphYAxisValueMax))
-			var barHeight int = int(math.Round(float64(chartBounds.Size().Y) * valuePct))
-			var barBounds image.Rectangle = image.Rect(
-				chartBounds.Min.X+(i*graphColWidth),
-				chartBounds.Min.Y+(chartBounds.Size().Y-barHeight),
-				chartBounds.Min.X+((i+1)*graphColWidth),
-				chartBounds.Max.Y,
-			)
-			draw.Draw(img, barBounds, &image.Uniform{imageTheme.colors.barOutline}, image.Point{}, draw.Src)
+		var barHeight int = calcBarHeight(data[dataKeys[i]], graphYAxisValueMax, chartBounds.Size().Y)
+		var barBounds image.Rectangle = image.Rect(
+			chartBounds.Min.X+(i*graphColWidth),
+			chartBounds.Min.Y+(chartBounds.Size().Y-barHeight),
+			chartBounds.Min.X+((i+1)*graphColWidth),
+			chartBounds.Max.Y,
+		)
+		draw.Draw(img, barBounds, &image.Uniform{imageTheme.colors.barOutline}, image.Point{}, draw.Src)
+		var barFillWidth int = max(barBounds.Dx()-2*barOutlineSize, 0)
+		var barFillHeight int = max(barBounds.Dy()-barOutlineSize, 0)
+		if barFillWidth > 0 && barFillHeight > 0 {
 			draw.Draw(img, image.Rect(
-				barBounds.Min.X+barOutlineWidth,
-				barBounds.Min.Y+barOutlineWidth,
-				barBounds.Max.X-barOutlineWidth,
+				barBounds.Min.X+barOutlineSize,
+				barBounds.Min.Y+barOutlineSize,
+				barBounds.Max.X-barOutlineSize,
 				barBounds.Max.Y,
 			), &image.Uniform{imageTheme.colors.bar}, image.Point{}, draw.Src)
 		}
+
 	}
+}
+
+func graphValuesDistinguishable(values []int, graphMaxValue int, graphMaxHeight int) bool {
+	slices.Sort(values)
+	values = slices.Compact(values)
+	var distinguishable = true
+	var lastHeight = calcBarHeight(values[0], graphMaxValue, graphMaxHeight)
+	for i := range len(values) - 1 {
+		if lastHeight == calcBarHeight(values[i+1], graphMaxValue, graphMaxHeight) {
+			distinguishable = false
+			break
+		}
+	}
+	return distinguishable
+}
+
+func calcBarHeight(dataValue int, maxValue int, maxHeight int) int {
+	if dataValue == 0 {
+		return 0
+	}
+	var value = float64(dataValue)
+	// Add insignificant value if below log representation cutoff.
+	if value == 1 {
+		value += 0.1
+	}
+	value = math.Log10(value)
+	var valuePct float64 = value / math.Log10(float64(maxValue))
+	var barHeight int = int(math.Round(float64(maxHeight) * valuePct))
+	if barHeight == 0 {
+		slog.Warn("graph height inadequate to display value", slog.Int("dataValue", dataValue))
+	}
+	return barHeight
 }

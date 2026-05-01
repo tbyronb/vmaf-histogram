@@ -45,5 +45,5 @@ go run log2histogram.go [OPTIONS] [FILE1] [FILE2]...
 
 ## Issues
 
-- Values of 1 not visible due to log display.
 - Text size issue for low number of columns (~10).
+- Y label height overflow for high ratio charts (ex. 20 values, 2160x300).
