@@ -121,7 +121,6 @@ func setupLogging(logLevel slog.Level, filePath string) {
 		} else {
 			handlers = append(handlers, slog.NewTextHandler(f, &handlerOpts))
 		}
-		defer f.Close()
 	}
 
 	multiHandler = slog.NewMultiHandler(handlers...)
