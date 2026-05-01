@@ -39,7 +39,7 @@ type theme struct {
 }
 
 func main() {
-	slog.SetLogLoggerLevel(slog.LevelInfo)
+	setupLogging(slog.LevelInfo, "")
 
 	var imageWidth *int = flag.Int("width", 960, "Image width in pixels.")
 	var imageHeight *int = flag.Int("height", 540, "Image width in pixels.")
@@ -57,6 +57,9 @@ func main() {
 	}
 	setupLogging(logLevel, *logFile)
 
+	slog.Info("starting")
+	slog.Debug("run arguments", "arguments", os.Args)
+
 	if len(flag.Args()) < 1 {
 		slog.Error("Requires file path as positional argument.")
 		os.Exit(1)
@@ -70,17 +73,17 @@ func main() {
 		os.Exit(1)
 	}
 
-	for _, logFilePath := range flag.Args() {
-		_, err := os.Stat(logFilePath)
+	for _, vmafLogPath := range flag.Args() {
+		_, err := os.Stat(vmafLogPath)
 		if err != nil {
-			slog.Error("file not found", slog.String("path", logFilePath))
+			slog.Error("file not found", slog.String("path", vmafLogPath))
 			continue
 		}
-		slog.Debug("processing logfile", slog.String("path", logFilePath))
-		var imageFilePath string = strings.TrimSuffix(logFilePath, filepath.Ext(logFilePath)) + ".png"
+		slog.Info("processing vmaf log", slog.String("path", vmafLogPath))
+		var imageFilePath string = strings.TrimSuffix(vmafLogPath, filepath.Ext(vmafLogPath)) + ".png"
 
 		var vmafRawValues []float32
-		readLogValues(logFilePath, &vmafRawValues)
+		readLogValues(vmafLogPath, &vmafRawValues)
 		var histogramRawValues []int = make([]int, len(vmafRawValues))
 		for i, v := range vmafRawValues {
 			histogramRawValues[i] = int(math.Round(float64(v)))
@@ -96,13 +99,14 @@ func main() {
 		drawHistogram(
 			histogramImage,
 			histogramValues,
-			strings.TrimSuffix(filepath.Base(logFilePath), filepath.Ext(logFilePath)),
+			strings.TrimSuffix(filepath.Base(vmafLogPath), filepath.Ext(vmafLogPath)),
 			imageTheme,
 		)
 
 		f, _ := os.Create(imageFilePath)
 		png.Encode(f, histogramImage)
 	}
+	slog.Info("completed")
 }
 
 func setupLogging(logLevel slog.Level, filePath string) {
